@@ -176,7 +176,6 @@
     </section>
 
     <script>
-        // 更新為最新的 API 網址
         const API_URL = "https://script.google.com/macros/s/AKfycbx6p2bq7JCEl8RsfenZZ6ZCvYyNt1VK6aly_03FFLdMmV2Lw_9e3A6u7mSUVEHKp_L3eA/exec";
         const colors = { dermes: 'sky', elyze: 'emerald', reenex: 'rose', evvus: 'indigo', default: 'slate' };
         
@@ -287,6 +286,8 @@
             therapistFilterFloor = null;
             opsSort = { key: null, direction: 'desc' };
             therapistSort = { key: null, direction: 'desc' };
+            ptFilter = 'Overall';
+            bdayFilter = 'Overall';
             if (lastData) updateDashboard(lastData);
         }
 
@@ -351,20 +352,18 @@
                 return data[prefix + 'overview'] || data['overview'] || [];
             }
             if (type === 'gift_card') {
-                // Focus explicitly on Gift Card Overview to prevent "Operations" data from bleeding in
-                let merged = [];
-                for (const k of Object.keys(data)) {
-                    const nk = normalizeKey(k);
-                    // Extract from any tab that resembles "Gift Card" or "Overview" to ensure PEXO rows aren't dropped
-                    if (nk.includes('gift') || nk.includes('card') || nk.includes('overview') || nk.includes('data')) {
-                        if (Array.isArray(data[k])) {
-                            merged = merged.concat(data[k]);
-                        } else if (typeof data[k] === 'object' && data[k] !== null) {
-                            merged.push(data[k]);
-                        }
-                    }
+                if (networkMode === 'SH') {
+                    // Force SH to only look at SH Overview for MKT pillars
+                    return data['SH_overview'] || data['SH Overview'] || data['SH_Overview'] || [];
+                } else {
+                    // HK Mode: Focus explicitly on Gift Card Overview
+                    return [
+                        ...(data['Gift Card Overview'] || []),
+                        ...(data['gift_card_overview'] || []),
+                        ...(data['Gift_Card_Overview'] || []),
+                        ...(data['overview'] || [])
+                    ];
                 }
-                return merged;
             }
             if (type === 'operations') return data[prefix + 'operations'] || data['operations'] || [];
             if (type === 'therapists') return data[prefix + 'Therapists'] || data[prefix + 'therapists'] || data['Therapists'] || data['therapists'] || [];
@@ -491,8 +490,12 @@
             setSyncStatus(true);
             const overlay = document.getElementById('loading-overlay');
             try {
-                // NO headers to prevent CORS preflight error, using newly deployed Web App URL
-                const res = await fetch(`${API_URL}?t=${Date.now()}`);
+                // 加入明確的 GET 與 redirect 參數，防止在某些環境下產生的預設跨域攔截
+                const res = await fetch(`${API_URL}?t=${Date.now()}`, {
+                    method: 'GET',
+                    redirect: 'follow'
+                });
+                
                 if (!res.ok) throw new Error(`HTTP Error: ${res.status}`);
                 const data = await res.json();
                 lastData = data;
@@ -501,7 +504,29 @@
                 setTimeout(() => overlay.style.display = 'none', 500);
             } catch (error) {
                 console.error("Fetch Error:", error);
-                overlay.innerHTML = `<div class="glass-panel p-8 text-left max-w-lg border border-rose-500/30 shadow-2xl relative overflow-hidden"><div class="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-rose-500 to-orange-500"></div><div class="flex items-center gap-3 mb-4"><div class="w-10 h-10 rounded-full bg-rose-500/20 flex items-center justify-center text-rose-500 text-xl">⚠️</div><div><h3 class="text-rose-500 font-black text-xl uppercase tracking-tighter">Connection Error</h3><p class="text-slate-400 text-[10px] uppercase tracking-widest font-black">Data Fetch Failed</p></div></div><div class="bg-slate-900/60 p-4 rounded-lg mb-6 border border-white/5"><p class="text-rose-400 text-xs font-mono mb-3 p-2 bg-rose-500/5 rounded">Error: ${error.message}</p><p class="text-slate-300 text-sm leading-relaxed mb-2 font-semibold">CORS policy block usually means permissions in Google Apps Script need updating.</p></div><button onclick="location.reload()" class="w-full py-3 bg-rose-500 text-slate-950 rounded-lg font-black uppercase text-xs tracking-widest hover:bg-rose-400 transition-colors shadow-lg shadow-rose-500/20">Reload Dashboard</button></div>`;
+                overlay.innerHTML = `
+                    <div class="glass-panel p-8 text-left max-w-lg border border-rose-500/30 shadow-2xl relative overflow-hidden">
+                        <div class="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-rose-500 to-orange-500"></div>
+                        <div class="flex items-center gap-3 mb-4">
+                            <div class="w-10 h-10 rounded-full bg-rose-500/20 flex items-center justify-center text-rose-500 text-xl">⚠️</div>
+                            <div>
+                                <h3 class="text-rose-500 font-black text-xl uppercase tracking-tighter">Connection Error 連線錯誤</h3>
+                                <p class="text-slate-400 text-[10px] uppercase tracking-widest font-black">Data Fetch Failed 數據獲取失敗</p>
+                            </div>
+                        </div>
+                        <div class="bg-slate-900/60 p-4 rounded-lg mb-6 border border-white/5">
+                            <p class="text-rose-400 text-xs font-mono mb-3 p-2 bg-rose-500/5 rounded">Error: ${error.message}</p>
+                            <p class="text-slate-300 text-sm leading-relaxed mb-2 font-semibold">這個錯誤通常是因為 Google Apps Script 的權限設定問題所引起 (CORS 阻擋)。</p>
+                            <div class="mt-4 p-3 bg-sky-900/30 border border-sky-500/30 rounded">
+                                <p class="text-sky-400 text-xs font-bold mb-2">👉 解決方法：請回到 Google Apps Script 重新部署，並確保設定如下：</p>
+                                <ol class="list-decimal list-inside text-slate-300 text-[11px] space-y-1">
+                                    <li>依據以下使用者的身分執行 (Execute as)：<b>您自己 (Me)</b></li>
+                                    <li>誰可以存取 (Who has access)：<b>所有人 (Anyone)</b></li>
+                                </ol>
+                            </div>
+                        </div>
+                        <button onclick="location.reload()" class="w-full py-3 bg-rose-500 text-slate-950 rounded-lg font-black uppercase text-xs tracking-widest hover:bg-rose-400 transition-colors shadow-lg shadow-rose-500/20">Reload Dashboard 重新載入</button>
+                    </div>`;
             } finally {
                 setSyncStatus(false);
             }
@@ -611,14 +636,18 @@
             };
             
             const renderPTBlock = (optionType, color) => {
-                const prefix = `PT_${optionType}_`;
+                // 根據您的指示：PT 分析的 Overall 選項統一指向 PT_Overall_ 開頭的資料
+                const prefix = optionType === 'Overall' ? 'PT_Overall_' : `PT_${optionType}_`;
+                
+                // 保留 PN/BBL/PEXO 的篩選器，若沒有資料則會自動顯示為 0
+                const ptOptions = ['Overall', 'PN', 'BBL', 'Pexo'];
                 
                 return `
                 <div class="glass-panel p-6 border-l-8 border-${color}-500 bg-slate-900/20 h-full relative flex flex-col">
                     <div class="flex justify-between items-center mb-6 border-b border-white/10 pb-4">
                         <div><h4 class="text-2xl font-black uppercase italic text-${color}-400">付費體驗分析 (PT ANALYSIS)</h4><p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mt-1">${optionType}</p></div>
                         <div class="flex items-center glass-panel p-1 border-white/10 scale-95 origin-right">
-                            ${['Overall', 'PN', 'BBL', 'Pexo'].map(f => `<button onclick="setPTFilter('${f}')" class="filter-tab px-4 py-2 rounded-lg text-[10px] font-black uppercase ${ptFilter === f ? 'active' : ''}">${f}</button>`).join('')}
+                            ${ptOptions.map(f => `<button onclick="setPTFilter('${f}')" class="filter-tab px-4 py-2 rounded-lg text-[10px] font-black uppercase ${ptFilter === f ? 'active' : ''}">${f}</button>`).join('')}
                         </div>
                     </div>
                     <div class="relative flex-1">
@@ -644,7 +673,12 @@
             };
 
             const renderBdaySplitBlock = (optionType, color) => {
+                // Bday 分析的 Overall 選項保持為 Bday_，這樣就能成功對接到 Bday_xxxx_Tail / Head
                 const prefix = `Bday_${optionType === 'Overall' ? '' : optionType+'_'}`;
+                
+                // 保留 PN/BBL 的篩選器，若沒有資料則會自動顯示為 0
+                const bdayOptions = ['Overall', 'PN', 'BBL'];
+
                 const getMetric = (l, m, is$, isLg) => `
                 <div class="metric-container flex-1">
                     <div class="text-center bg-slate-950/40 p-4 rounded-xl border border-white/5 min-w-[125px] h-full ${is$ ? 'bg-emerald-500/10' : ''}">
@@ -659,7 +693,7 @@
                     <div class="flex justify-between items-center mb-8 border-b border-white/10 pb-4">
                         <div class="flex flex-col"><h4 class="text-2xl font-black italic text-${color}-400 uppercase">生日活動分析 (BIRTHDAY ANALYSIS)</h4><p class="text-[10px] font-black text-slate-400 uppercase mt-1">Viewing: ${optionType}</p></div>
                         <div class="flex items-center glass-panel p-1 border-white/10 scale-95 origin-right">
-                            ${['Overall', 'PN', 'BBL'].map(f => `<button onclick="setBdayFilter('${f}')" class="filter-tab px-4 py-2 rounded-lg text-[10px] font-black uppercase ${bdayFilter === f ? 'active' : ''}">${f}</button>`).join('')}
+                            ${bdayOptions.map(f => `<button onclick="setBdayFilter('${f}')" class="filter-tab px-4 py-2 rounded-lg text-[10px] font-black uppercase ${bdayFilter === f ? 'active' : ''}">${f}</button>`).join('')}
                         </div>
                     </div>
                     <div class="relative flex-1">
